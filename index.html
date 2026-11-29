@@ -296,6 +296,12 @@
     font-size:13px;line-height:1;border-radius:999px;padding:7px 9px;cursor:pointer;font-family:inherit;
   }
   .lockbtn:active{transform:scale(.95)}
+  .connbtn{
+    flex:0 0 auto;margin-left:6px;border:1px solid var(--line);background:#FFFAF2;color:#8B5E34;
+    font-size:11px;line-height:1;border-radius:999px;padding:7px 9px;cursor:pointer;font-family:inherit;white-space:nowrap;
+  }
+  .connbtn:active{transform:scale(.95)}
+  .connbtn.on{background:#EAF4EC;color:#2F6B44;border-color:#CFE4D5}
 </style>
 </head>
 <body class="locked">
@@ -328,6 +334,7 @@
       <div class="sub"><span class="dot"></span> 사장님 전용</div>
     </div>
     <div class="live" id="liveBadge"><span class="dot" id="liveDot"></span><span id="liveText">실시간 연결</span></div>
+    <button class="connbtn" id="connBtn" type="button" aria-label="Google 연결" title="Google 계정으로 실시간 DB 연결">🔐 연결</button>
     <button class="lockbtn" id="lockBtn" type="button" aria-label="잠금" title="잠금">🔒</button>
   </header>
 
@@ -521,14 +528,39 @@
 </div>
 <div class="toast" id="toast"></div>
 
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script>
 /* ─────────────────────────────────────────────
    세균제로 비서실 · 프론트엔드
    - Firebase Realtime Database(REST) 연결 시 실시간 동기화
+   - 보안 규칙이 잠겨 있어, 사장님 Google 계정 인증 후에만 DB를 읽고 쓴다
    - 연결 실패 시 localStorage로 자동 전환
    ───────────────────────────────────────────── */
 const DB_URL = "https://pickle-office-room-default-rtdb.asia-southeast1.firebasedatabase.app";
 const POLL_MS = 3000;
+
+/* ── Firebase Auth (공개 식별자만 사용 · 비밀번호/시크릿 없음) ── */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBxVtAI5X12k-7P8ue1UoPFqhKA8j7gkz0",
+  authDomain: "pickle-office-room.firebaseapp.com",
+  databaseURL: DB_URL,
+  projectId: "pickle-office-room",
+  appId: "1:374919960320:web:62c184364db995f8dc45e5"
+};
+let fbAuth = null;
+try {
+  if (window.firebase) { firebase.initializeApp(FIREBASE_CONFIG); fbAuth = firebase.auth(); }
+} catch (e) { fbAuth = null; }
+
+/* 인증된 경우에만 REST 쿼리에 ID 토큰을 붙인다 */
+async function authParam() {
+  if (!fbAuth || !fbAuth.currentUser) return "";
+  try {
+    const t = await fbAuth.currentUser.getIdToken();
+    return t ? "?auth=" + encodeURIComponent(t) : "";
+  } catch (e) { return ""; }
+}
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -669,21 +701,22 @@ function setOnline(v) {
     $("#modeChip").textContent = "🔗 실시간 동기화";
   } else {
     b.classList.add("off"); d.classList.add("amber");
-    t.textContent = "로컬 저장";
-    $("#modeChip").textContent = "💾 이 기기에만 저장";
+    const needConn = !!DB_URL && !(fbAuth && fbAuth.currentUser);
+    t.textContent = needConn ? "연결 필요" : "로컬 저장";
+    $("#modeChip").textContent = needConn ? "🔐 Google 연결 후 동기화" : "💾 이 기기에만 저장";
   }
 }
 
 /* ── Firebase REST ── */
 async function dbGet(path) {
   if (!DB_URL) throw new Error("no-db");
-  const r = await fetch(`${DB_URL}/${path}.json`, { cache: "no-store" });
+  const r = await fetch(`${DB_URL}/${path}.json${await authParam()}`, { cache: "no-store" });
   if (!r.ok) throw new Error("db " + r.status);
   return r.json();
 }
 async function dbPush(path, obj) {
   if (!DB_URL) throw new Error("no-db");
-  const r = await fetch(`${DB_URL}/${path}.json`, {
+  const r = await fetch(`${DB_URL}/${path}.json${await authParam()}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(obj)
@@ -693,7 +726,7 @@ async function dbPush(path, obj) {
 }
 async function dbPatch(path, obj) {
   if (!DB_URL) throw new Error("no-db");
-  const r = await fetch(`${DB_URL}/${path}.json`, {
+  const r = await fetch(`${DB_URL}/${path}.json${await authParam()}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(obj)
@@ -703,7 +736,7 @@ async function dbPatch(path, obj) {
 }
 async function dbDelete(path) {
   if (!DB_URL) throw new Error("no-db");
-  const r = await fetch(`${DB_URL}/${path}.json`, { method: "DELETE" });
+  const r = await fetch(`${DB_URL}/${path}.json${await authParam()}`, { method: "DELETE" });
   if (!r.ok) throw new Error("db " + r.status);
 }
 
@@ -966,6 +999,38 @@ $("#pinInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter") { e.preventDefault(); checkPin(); }
 });
 applyLock();
+
+/* ── Google 연결 (실시간 DB 접근) ── */
+const connBtn = $("#connBtn");
+function paintConn() {
+  if (!connBtn) return;
+  const u = fbAuth && fbAuth.currentUser;
+  connBtn.classList.toggle("on", !!u);
+  connBtn.textContent = u ? "🔗 연결됨" : "🔐 연결";
+  connBtn.title = u ? (u.email || "Google 계정") + " · 누르면 연결 해제" : "Google 계정으로 실시간 DB 연결";
+}
+if (connBtn) {
+  connBtn.addEventListener("click", async () => {
+    if (!fbAuth) { toast("연결 모듈을 불러오지 못했어요. 새로고침 해 주세요."); return; }
+    if (fbAuth.currentUser) { await fbAuth.signOut(); return; }
+    const provider = new firebase.auth.GoogleAuthProvider();
+    try {
+      await fbAuth.signInWithPopup(provider);
+    } catch (e) {
+      try { await fbAuth.signInWithRedirect(provider); }
+      catch (e2) { toast("연결 실패: " + ((e2 && e2.code) || "다시 시도해 주세요")); }
+    }
+  });
+}
+if (fbAuth) {
+  fbAuth.getRedirectResult().catch(() => {});
+  fbAuth.onAuthStateChanged(async (u) => {
+    paintConn();
+    if (u) toast("실시간 연결됨");
+    await sync();
+  });
+}
+paintConn();
 
 /* ── 시작 ── */
 (async function init() {
