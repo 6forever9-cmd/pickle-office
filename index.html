@@ -1017,13 +1017,17 @@ if (connBtn) {
     try {
       await fbAuth.signInWithPopup(provider);
     } catch (e) {
+      window.__authErr = "popup: " + ((e && e.code) || (e && e.message) || e);
       try { await fbAuth.signInWithRedirect(provider); }
-      catch (e2) { toast("연결 실패: " + ((e2 && e2.code) || "다시 시도해 주세요")); }
+      catch (e2) {
+        window.__authErr = "popup+redirect: " + ((e && e.code) || "") + " / " + ((e2 && e2.code) || "");
+        toast("연결 실패: " + ((e2 && e2.code) || "다시 시도해 주세요"));
+      }
     }
   });
 }
 if (fbAuth) {
-  fbAuth.getRedirectResult().catch(() => {});
+  fbAuth.getRedirectResult().catch((e) => { window.__authErr = "redirectResult: " + ((e && e.code) || (e && e.message) || e); });
   fbAuth.onAuthStateChanged(async (u) => {
     paintConn();
     if (u) toast("실시간 연결됨");
