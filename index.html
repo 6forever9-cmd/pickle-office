@@ -302,6 +302,24 @@
   }
   .connbtn:active{transform:scale(.95)}
   .connbtn.on{background:#EAF4EC;color:#2F6B44;border-color:#CFE4D5}
+  .connbar{
+    margin:10px 14px 0;padding:14px;border:1px solid var(--line);border-radius:18px;
+    background:linear-gradient(180deg,#FFFDF8,#FFF6E8);box-shadow:var(--shadow);
+  }
+  .connbar[hidden]{display:none}
+  .connbar-h{font-family:'Jua',sans-serif;font-size:14px;color:var(--brown-dark)}
+  .connbar-p{font-size:11.5px;color:var(--text-2);margin:5px 0 10px;line-height:1.6}
+  .connbar-btn{
+    width:100%;border:1px solid var(--line);background:#FFFAF2;color:#6B4A28;
+    border-radius:12px;padding:11px;font-family:inherit;font-size:12.5px;cursor:pointer;margin-top:7px;
+  }
+  .connbar-btn.primary{background:linear-gradient(160deg,#9A6939,#7C5129);color:#FFF8EE;border:none}
+  .connbar-input{
+    width:100%;margin-top:7px;border:1px solid var(--line);border-radius:12px;padding:11px;
+    font-family:inherit;font-size:12.5px;color:#5F3E22;background:#fff;outline:none;box-sizing:border-box;
+  }
+  .connbar-or{font-size:10.5px;color:#B2A088;text-align:center;margin-top:10px}
+  .connbar-msg{font-size:11px;color:#8B5E34;margin-top:9px;line-height:1.6;min-height:0}
 </style>
 </head>
 <body class="locked">
@@ -337,6 +355,16 @@
     <button class="connbtn" id="connBtn" type="button" aria-label="Google 연결" title="Google 계정으로 실시간 DB 연결">🔐 연결</button>
     <button class="lockbtn" id="lockBtn" type="button" aria-label="잠금" title="잠금">🔒</button>
   </header>
+
+  <div class="connbar" id="connBar" hidden>
+    <div class="connbar-h">🔐 실시간 동기화 연결</div>
+    <div class="connbar-p">사장님 Google 계정으로 연결하면 휴대폰·PC가 같은 회의실을 봐요. 한 번 연결하면 이 기기는 기억됩니다.</div>
+    <button class="connbar-btn primary" id="googleBtn" type="button">Google 계정으로 연결</button>
+    <div class="connbar-or">Google 연결이 안 되면</div>
+    <input class="connbar-input" id="linkEmail" type="email" inputmode="email" autocomplete="email" placeholder="연결할 이메일 주소" />
+    <button class="connbar-btn" id="linkSendBtn" type="button">메일로 연결 링크 받기</button>
+    <div class="connbar-msg" id="connMsg"></div>
+  </div>
 
   <nav class="tabs" id="tabs">
     <button class="tab on" data-tab="map">🗺️ 오피스 맵</button>
@@ -1002,30 +1030,87 @@ applyLock();
 
 /* ── Google 연결 (실시간 DB 접근) ── */
 const connBtn = $("#connBtn");
+const connBar = $("#connBar");
+const connMsg = $("#connMsg");
+function connNote(msg) { if (connMsg) connMsg.textContent = msg || ""; }
 function paintConn() {
   if (!connBtn) return;
   const u = fbAuth && fbAuth.currentUser;
   connBtn.classList.toggle("on", !!u);
   connBtn.textContent = u ? "🔗 연결됨" : "🔐 연결";
   connBtn.title = u ? (u.email || "Google 계정") + " · 누르면 연결 해제" : "Google 계정으로 실시간 DB 연결";
+  if (connBar) connBar.hidden = !!u;
+  if (u) connNote("");
 }
+
+async function googleConnect() {
+  if (!fbAuth) { toast("연결 모듈을 불러오지 못했어요. 새로고침 해 주세요."); return; }
+  connNote("Google 창에서 계정을 선택해 주세요…");
+  const provider = new firebase.auth.GoogleAuthProvider();
+  try {
+    await fbAuth.signInWithPopup(provider);
+    connNote("");
+  } catch (e) {
+    window.__authErr = "popup: " + ((e && e.code) || (e && e.message) || e);
+    try {
+      await fbAuth.signInWithRedirect(provider);
+    } catch (e2) {
+      window.__authErr = "popup+redirect: " + ((e && e.code) || "") + " / " + ((e2 && e2.code) || "");
+      connNote("이 브라우저에서 Google 연결이 막혔어요. 아래 메일 링크로 연결해 주세요.");
+    }
+  }
+}
+
+async function sendLink() {
+  if (!fbAuth) { toast("연결 모듈을 불러오지 못했어요."); return; }
+  const input = $("#linkEmail");
+  const email = (input && input.value || "").trim();
+  if (!email || email.indexOf("@") < 1) { connNote("이메일 주소를 정확히 적어 주세요."); if (input) input.focus(); return; }
+  try {
+    await fbAuth.sendSignInLinkToEmail(email, {
+      url: location.origin + location.pathname,
+      handleCodeInApp: true
+    });
+    try { localStorage.setItem("sgb_office_link_email", email); } catch {}
+    connNote("메일함으로 연결 링크를 보냈어요. 메일의 링크를 누르면 이 기기가 연결됩니다.");
+    toast("연결 링크를 보냈어요");
+  } catch (e) {
+    connNote("메일 발송에 실패했어요: " + ((e && e.code) || "잠시 후 다시"));
+  }
+}
+
+async function finishEmailLink() {
+  if (!fbAuth || !fbAuth.isSignInWithEmailLink(location.href)) return;
+  let email = "";
+  try { email = localStorage.getItem("sgb_office_link_email") || ""; } catch {}
+  if (!email) {
+    email = (window.prompt("연결할 이메일 주소를 한 번 더 적어 주세요") || "").trim();
+    if (!email) return;
+  }
+  try {
+    await fbAuth.signInWithEmailLink(email, location.href);
+    try { localStorage.removeItem("sgb_office_link_email"); } catch {}
+    history.replaceState(null, "", location.origin + location.pathname);
+    toast("연결 완료!");
+  } catch (e) {
+    window.__authErr = "emailLink: " + ((e && e.code) || (e && e.message) || e);
+    connNote("메일 링크 연결에 실패했어요: " + ((e && e.code) || "링크가 만료됐을 수 있어요"));
+  }
+}
+
 if (connBtn) {
   connBtn.addEventListener("click", async () => {
     if (!fbAuth) { toast("연결 모듈을 불러오지 못했어요. 새로고침 해 주세요."); return; }
     if (fbAuth.currentUser) { await fbAuth.signOut(); return; }
-    const provider = new firebase.auth.GoogleAuthProvider();
-    try {
-      await fbAuth.signInWithPopup(provider);
-    } catch (e) {
-      window.__authErr = "popup: " + ((e && e.code) || (e && e.message) || e);
-      try { await fbAuth.signInWithRedirect(provider); }
-      catch (e2) {
-        window.__authErr = "popup+redirect: " + ((e && e.code) || "") + " / " + ((e2 && e2.code) || "");
-        toast("연결 실패: " + ((e2 && e2.code) || "다시 시도해 주세요"));
-      }
+    if (connBar) {
+      connBar.hidden = false;
+      connBar.scrollIntoView({ behavior: "smooth", block: "center" });
+      const e = $("#linkEmail"); if (e) setTimeout(() => e.focus(), 320);
     }
   });
 }
+$("#googleBtn") && $("#googleBtn").addEventListener("click", googleConnect);
+$("#linkSendBtn") && $("#linkSendBtn").addEventListener("click", sendLink);
 if (fbAuth) {
   fbAuth.getRedirectResult().catch((e) => { window.__authErr = "redirectResult: " + ((e && e.code) || (e && e.message) || e); });
   fbAuth.onAuthStateChanged(async (u) => {
@@ -1034,6 +1119,7 @@ if (fbAuth) {
     await sync();
   });
 }
+finishEmailLink();
 paintConn();
 
 /* ── 시작 ── */
