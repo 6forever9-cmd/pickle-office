@@ -577,7 +577,7 @@
             const name = s.replace(/^models\//i, "");
             if (name && !tried.has(name) && !order.includes(name)) order.unshift(name);
           });
-          if (/not found|not supported|no longer available|deprecated|update your code|404|quota|rate|limit|429|resource_exhausted|json/i.test(em)) continue;
+          if (/not found|not supported|no longer available|deprecated|update your code|404|quota|rate|limit|429|503|high demand|overloaded|unavailable|try again later|resource_exhausted|json/i.test(em)) continue;
           throw err;
         }
       }
