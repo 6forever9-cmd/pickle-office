@@ -274,8 +274,9 @@
           </div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <select id="geminiModel" style="width:auto;min-width:170px;padding:6px 10px;font-size:12px;">
-              <option value="gemini-2.5-flash">gemini-2.5-flash (추천·무료)</option>
-              <option value="gemini-2.0-flash">gemini-2.0-flash (예비)</option>
+              <option value="auto">자동 선택 (내 키 맞춤)</option>
+              <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+              <option value="gemini-2.0-flash">gemini-2.0-flash</option>
             </select>
             <button type="button" id="testKeyBtn" class="btn-sm" style="min-height:34px;">연결 테스트</button>
           </div>
@@ -470,7 +471,7 @@
       try { return (localStorage.getItem(KEY_STORE) || "").trim(); } catch (_) { return ""; }
     }
     function getSavedModel() {
-      try { return localStorage.getItem(MODEL_STORE) || "gemini-2.5-flash"; } catch (_) { return "gemini-2.5-flash"; }
+      try { return localStorage.getItem(MODEL_STORE) || "auto"; } catch (_) { return "auto"; }
     }
     function paintKeyStatus() {
       const k = getSavedKey();
@@ -515,17 +516,61 @@
       return JSON.parse(match ? match[0] : cleaned);
     }
 
+    async function discoverGeminiModels(apiKey) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = (data && data.error && data.error.message) ? data.error.message : `HTTP ${res.status}`;
+        throw new Error(msg);
+      }
+      const list = (data.models || [])
+        .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
+        .map(m => String(m.name || "").replace(/^models\//, ""))
+        .filter(name => name && !/embedding|imagen|veo|tts|audio|live|aqa|robotics|computer/i.test(name));
+      // Prefer flash text models, newest first
+      list.sort((a, b) => {
+        const score = (n) => {
+          let s = 0;
+          if (/flash/i.test(n)) s += 100;
+          if (/lite/i.test(n)) s -= 10;
+          if (/preview|exp/i.test(n)) s -= 5;
+          const v = n.match(/gemini-(\d+(?:\.\d+)?)/i);
+          if (v) s += parseFloat(v[1]) * 10;
+          return s;
+        };
+        return score(b) - score(a);
+      });
+      return list;
+    }
+
+    function syncModelDropdown(models, selected) {
+      const sel = document.getElementById("geminiModel");
+      if (!sel || !models.length) return;
+      sel.innerHTML = models.slice(0, 12).map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+      if (selected && models.includes(selected)) sel.value = selected;
+    }
+
     async function callGeminiWithFallback(promptText, apiKey, preferredModel) {
-      const order = Array.from(new Set([preferredModel, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]));
+      const liveModels = await discoverGeminiModels(apiKey);
+      if (!liveModels.length) {
+        throw new Error("이 키로 사용 가능한 generateContent 모델이 없습니다.");
+      }
+      const order = Array.from(new Set([
+        ...(preferredModel && preferredModel !== "auto" && liveModels.includes(preferredModel) ? [preferredModel] : []),
+        ...liveModels
+      ])).slice(0, 5);
       let lastErr = null;
       for (const m of order) {
         try {
           const parsed = await callGeminiJson(promptText, apiKey, m);
+          syncModelDropdown(liveModels, m);
+          try { localStorage.setItem(MODEL_STORE, m); } catch (_) {}
           return { parsed, model: m };
         } catch (err) {
           lastErr = err;
           const em = String((err && err.message) || "");
-          if (/not found|not supported|404|model/i.test(em)) continue;
+          if (/not found|not supported|404|quota|rate|limit|429|resource_exhausted|json/i.test(em)) continue;
           throw err;
         }
       }
