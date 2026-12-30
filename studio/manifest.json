@@ -4,8 +4,8 @@
   "description": "피클 총괄 + 8개 AI 팀원 · 유튜브(롱폼·쇼츠) · 릴스 · 쓰레드 협업 허브",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#f6f8f5",
-  "theme_color": "#2f5e3c",
+  "background_color": "#f6f9ff",
+  "theme_color": "#2563eb",
   "icons": [
     {
       "src": "icon.svg",
