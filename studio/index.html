@@ -833,7 +833,8 @@
     });
 
     document.getElementById("saveKeyBtn").addEventListener("click", () => {
-      const val = document.getElementById("geminiKeyInput").value.trim();
+      const raw = document.getElementById("geminiKeyInput").value;
+      const val = raw.replace(/[\s"'`]/g, "");
       const model = document.getElementById("geminiModel").value;
       try { localStorage.setItem(MODEL_STORE, model); } catch (_) {}
       if (!val) {
@@ -841,15 +842,15 @@
         showToast("모델 설정을 저장했어요.");
         return;
       }
-      if (!val.startsWith("AIza") || val.length < 20) {
-        showToast("Gemini API 키 형식(AIza...)을 확인해 주세요.");
+      if (val.length < 16) {
+        showToast("키가 너무 짧아요! 오른쪽 복사(네모 2개) 아이콘으로 다시 복사해 주세요.");
         return;
       }
       try {
         localStorage.setItem(KEY_STORE, val);
         document.getElementById("geminiKeyInput").value = "";
         paintKeyStatus();
-        showToast("이 기기에 안전하게 저장했어요!");
+        showToast("저장했어요! 이제 [연결 테스트]를 눌러보세요.");
       } catch (_) {
         showToast("브라우저 저장공간이 막혀 있어요.");
       }
