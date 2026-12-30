@@ -1,0 +1,17 @@
+{
+  "name": "피클 스튜디오 — 9인 AI 에이전트 팀",
+  "short_name": "피클 스튜디오",
+  "description": "피클 총괄 + 8개 AI 팀원 · 유튜브(롱폼·쇼츠) · 릴스 · 쓰레드 협업 허브",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f6f8f5",
+  "theme_color": "#2f5e3c",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
